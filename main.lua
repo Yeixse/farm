@@ -6,13 +6,12 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local player = Players.LocalPlayer
 local gravityNormal = workspace.Gravity
 local isRunning = false
-local speed = 375
+local speed = 1000
 local currentTween = nil
 
 local destinations = {
     CFrame.new(-43.6134491, 62.1137619, 672.744934, -0.999842644, -0.00183729955, 0.017645346, 0, 0.994622767, 0.103564225, -0.0177407414, 0.103547923, -0.994466245),
     CFrame.new(-60.1504707, 97.4659729, 8767.91406, -0.99889338, 0.000705028593, 0.0470264405, 0, 0.999887645, -0.0149902813, -0.047031723, -0.0149736926, -0.998781145),
-    CFrame.new(-54.331871, -345.398346, 9488.60645, -0.98221302, 0, 0.187770084, 0, 1, 0, -0.187770084, 0, -0.98221302),
 }
 
 local screenGui = Instance.new("ScreenGui", game.CoreGui)
@@ -44,13 +43,12 @@ toggle.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
 toggle.TextColor3 = Color3.new(1, 1, 1)
 toggle.Parent = menu
 
--- Alttaki uçma hızı (speed) ayar kutusu
 local speedBox = Instance.new("TextBox")
 speedBox.Size = UDim2.fromScale(0.8, 0.24)
 speedBox.Position = UDim2.fromScale(0.1, 0.68)
 speedBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
 speedBox.TextColor3 = Color3.new(1, 1, 1)
-speedBox.PlaceholderText = "Hız (örn: 375)"
+speedBox.PlaceholderText = "Hız (örn: 1000)"
 speedBox.Text = tostring(speed)
 speedBox.ClearTextOnFocus = false
 speedBox.Parent = menu
@@ -117,16 +115,20 @@ local function autoFarmLoop()
     while isRunning do
         local char = player.Character or player.CharacterAdded:Wait()
         local root = char:WaitForChild("HumanoidRootPart", 5)
-        if not root then return end
+        local humanoid = char:WaitForChild("Humanoid", 5)
+        if not root or not humanoid then return end
 
         for i, cf in ipairs(destinations) do
             if not isRunning then return end
             moveTo(cf, i == #destinations)
         end
 
-        repeat
-            wait(1)
-        until player.CharacterAdded:Wait()
+        if isRunning then
+            workspace.Gravity = gravityNormal
+            humanoid.Health = 0
+            player.CharacterAdded:Wait()
+            task.wait(1)
+        end
     end
 end
 
@@ -142,17 +144,5 @@ toggle.MouseButton1Click:Connect(function()
     else
         toggle.Text = "Stop AutoFarm"
         task.spawn(autoFarmLoop)
-    end
-end)
-
-player.CharacterAdded:Connect(function()
-    if isRunning then
-        local char = player.Character or player.CharacterAdded:Wait()
-        local root = char:WaitForChild("HumanoidRootPart", 5)
-        if root then
-            wait(1)
-            moveTo(destinations[1], false)
-            task.spawn(autoFarmLoop)
-        end
     end
 end)
