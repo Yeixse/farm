@@ -6,8 +6,10 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local player = Players.LocalPlayer
 local gravityNormal = workspace.Gravity
 local isRunning = false
+local isDestroyed = false
 local speed = 1000
 local currentTween = nil
+local loopToken = 0
 
 local destinations = {
     CFrame.new(-43.6134491, 62.1137619, 672.744934, -0.999842644, -0.00183729955, 0.017645346, 0, 0.994622767, 0.103564225, -0.0177407414, 0.103547923, -0.994466245),
@@ -65,16 +67,7 @@ end
 
 speedBox.FocusLost:Connect(applySpeedInput)
 
-close.MouseButton1Click:Connect(function()
-    isRunning = false
-    workspace.Gravity = gravityNormal
-    if currentTween then
-        currentTween:Cancel()
-    end
-    screenGui:Destroy()
-end)
-
-local function moveTo(targetCFrame, setGravity)
+local function moveTo(targetCFrame, setGravity, token)
     local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
     if not root then return end
 
@@ -96,34 +89,24 @@ local function moveTo(targetCFrame, setGravity)
         workspace.Gravity = 0
     end
 
-    while not reached and isRunning do
+    while not reached and isRunning and not isDestroyed and token == loopToken do
         RunService.Heartbeat:Wait()
     end
 end
 
-task.spawn(function()
-    while true do
-        task.wait(10)
-        if isRunning then
-            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.K, false, game)
-            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.K, false, game)
-        end
-    end
-end)
-
-local function autoFarmLoop()
-    while isRunning do
+local function autoFarmLoop(token)
+    while isRunning and not isDestroyed and token == loopToken do
         local char = player.Character or player.CharacterAdded:Wait()
         local root = char:WaitForChild("HumanoidRootPart", 5)
         local humanoid = char:WaitForChild("Humanoid", 5)
         if not root or not humanoid then return end
 
         for i, cf in ipairs(destinations) do
-            if not isRunning then return end
-            moveTo(cf, i == #destinations)
+            if not isRunning or isDestroyed or token ~= loopToken then return end
+            moveTo(cf, i == #destinations, token)
         end
 
-        if isRunning then
+        if isRunning and not isDestroyed and token == loopToken then
             workspace.Gravity = gravityNormal
             humanoid.Health = 0
             player.CharacterAdded:Wait()
@@ -132,17 +115,65 @@ local function autoFarmLoop()
     end
 end
 
-toggle.MouseButton1Click:Connect(function()
+local function setAutoFarmState(state)
+    if isDestroyed then return end
     applySpeedInput()
-    isRunning = not isRunning
+    isRunning = state
+
     if not isRunning then
+        loopToken += 1
         toggle.Text = "AutoFarm + AntiAfk"
         workspace.Gravity = gravityNormal
         if currentTween then
             currentTween:Cancel()
+            currentTween = nil
         end
     else
+        loopToken += 1
+        local token = loopToken
         toggle.Text = "Stop AutoFarm"
-        task.spawn(autoFarmLoop)
+        task.spawn(function()
+            autoFarmLoop(token)
+        end)
     end
+end
+
+close.MouseButton1Click:Connect(function()
+    isDestroyed = true
+    setAutoFarmState(false)
+    screenGui:Destroy()
+end)
+
+task.spawn(function()
+    while not isDestroyed do
+        task.wait(10)
+        if isRunning and not isDestroyed then
+            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.K, false, game)
+            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.K, false, game)
+        end
+    end
+end)
+
+-- Her 5 dakikada bir tersine çevir, tekrar tersine çevir; kapalıysa zorla aç
+task.spawn(function()
+    while not isDestroyed do
+        task.wait(300)
+        if isDestroyed then break end
+
+        setAutoFarmState(not isRunning)
+        task.wait(2)
+        if isDestroyed then break end
+
+        setAutoFarmState(not isRunning)
+        task.wait(0.2)
+        if isDestroyed then break end
+
+        if not isRunning then
+            setAutoFarmState(true)
+        end
+    end
+end)
+
+toggle.MouseButton1Click:Connect(function()
+    setAutoFarmState(not isRunning)
 end)
