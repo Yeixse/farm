@@ -16,9 +16,27 @@ local destinations = {
     CFrame.new(-60.1504707, 97.4659729, 8767.91406, -0.99889338, 0.000705028593, 0.0470264405, 0, 0.999887645, -0.0149902813, -0.047031723, -0.0149736926, -0.998781145),
 }
 
-local screenGui = Instance.new("ScreenGui", game.CoreGui)
+local function getUiParent()
+    local ok, coreGui = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if ok and coreGui then
+        local testOk = pcall(function()
+            local f = Instance.new("Folder")
+            f.Parent = coreGui
+            f:Destroy()
+        end)
+        if testOk then
+            return coreGui
+        end
+    end
+    return player:WaitForChild("PlayerGui")
+end
+
+local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "AutoFarmUI"
 screenGui.ResetOnSpawn = false
+screenGui.Parent = getUiParent()
 
 local menu = Instance.new("Frame")
 menu.Size = UDim2.fromScale(0.22, 0.27)
@@ -67,39 +85,64 @@ end
 
 speedBox.FocusLost:Connect(applySpeedInput)
 
+local function waitForAliveCharacter(token)
+    while isRunning and not isDestroyed and token == loopToken do
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if char and root and hum and hum.Health > 0 then
+            return char, root, hum
+        end
+        player.CharacterAdded:Wait()
+        task.wait(0.8)
+    end
+    return nil, nil, nil
+end
+
 local function moveTo(targetCFrame, setGravity, token)
-    local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-    if not root then return end
+    local char, root, hum = waitForAliveCharacter(token)
+    if not root or not hum then return end
 
     local distance = (root.Position - targetCFrame.Position).Magnitude
     local currentSpeed = math.max(speed, 1)
-    local duration = distance / currentSpeed
+    local duration = math.max(distance / currentSpeed, 0.05)
 
-    currentTween = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = targetCFrame})
-    currentTween:Play()
-
-    local reached = false
-    currentTween.Completed:Connect(function()
-        reached = true
-    end)
-
-    if setGravity then
-        workspace.Gravity = gravityNormal
-    else
-        workspace.Gravity = 0
+    if currentTween then
+        currentTween:Cancel()
+        currentTween = nil
     end
 
-    while not reached and isRunning and not isDestroyed and token == loopToken do
+    workspace.Gravity = setGravity and gravityNormal or 0
+
+    local done = false
+    local tween = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = targetCFrame})
+    currentTween = tween
+
+    tween.Completed:Connect(function()
+        done = true
+    end)
+
+    tween:Play()
+
+    local startTime = os.clock()
+    local maxWait = duration + 3
+    while not done and isRunning and not isDestroyed and token == loopToken do
+        if hum.Health <= 0 or not root.Parent then
+            tween:Cancel()
+            break
+        end
+        if (os.clock() - startTime) > maxWait then
+            tween:Cancel()
+            break
+        end
         RunService.Heartbeat:Wait()
     end
 end
 
 local function autoFarmLoop(token)
     while isRunning and not isDestroyed and token == loopToken do
-        local char = player.Character or player.CharacterAdded:Wait()
-        local root = char:WaitForChild("HumanoidRootPart", 5)
-        local humanoid = char:WaitForChild("Humanoid", 5)
-        if not root or not humanoid then return end
+        local char, root, hum = waitForAliveCharacter(token)
+        if not char or not hum then return end
 
         for i, cf in ipairs(destinations) do
             if not isRunning or isDestroyed or token ~= loopToken then return end
@@ -108,9 +151,12 @@ local function autoFarmLoop(token)
 
         if isRunning and not isDestroyed and token == loopToken then
             workspace.Gravity = gravityNormal
-            humanoid.Health = 0
-            player.CharacterAdded:Wait()
-            task.wait(1)
+            local curHum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            if curHum then
+                curHum.Health = 0
+            end
+            task.wait(2.5)
+            waitForAliveCharacter(token)
         end
     end
 end
@@ -119,18 +165,18 @@ local function setAutoFarmState(state)
     if isDestroyed then return end
     applySpeedInput()
     isRunning = state
+    loopToken += 1
+    local token = loopToken
+
+    if currentTween then
+        currentTween:Cancel()
+        currentTween = nil
+    end
 
     if not isRunning then
-        loopToken += 1
         toggle.Text = "AutoFarm + AntiAfk"
         workspace.Gravity = gravityNormal
-        if currentTween then
-            currentTween:Cancel()
-            currentTween = nil
-        end
     else
-        loopToken += 1
-        local token = loopToken
         toggle.Text = "Stop AutoFarm"
         task.spawn(function()
             autoFarmLoop(token)
@@ -148,13 +194,14 @@ task.spawn(function()
     while not isDestroyed do
         task.wait(10)
         if isRunning and not isDestroyed then
-            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.K, false, game)
-            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.K, false, game)
+            pcall(function()
+                VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.K, false, game)
+                VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.K, false, game)
+            end)
         end
     end
 end)
 
--- Her 5 dakikada bir tersine çevir, tekrar tersine çevir; kapalıysa zorla aç
 task.spawn(function()
     while not isDestroyed do
         task.wait(300)
